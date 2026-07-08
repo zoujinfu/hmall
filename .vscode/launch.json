@@ -3,6 +3,13 @@
     "configurations": [
         {
             "type": "java",
+            "name": "CartApplication",
+            "request": "launch",
+            "mainClass": "com.hmall.CartApplication",
+            "projectName": "cart-service"
+        },
+        {
+            "type": "java",
             "name": "ItemApplication",
             "request": "launch",
             "mainClass": "ItemApplication",

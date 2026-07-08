@@ -1,10 +1,10 @@
-package com.hmall.cart;
+package com.hmall;
 
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
-@MapperScan("com.hmall.cart.mapper")
+@MapperScan("com.hmall.mapper")
 @SpringBootApplication
 public class CartApplication {
     public static void main(String[] args) {
