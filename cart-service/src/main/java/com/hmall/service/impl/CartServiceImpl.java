@@ -14,6 +14,8 @@ import com.hmall.common.utils.BeanUtils;
 import com.hmall.common.utils.CollUtils;
 import com.hmall.common.utils.UserContext;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cloud.client.ServiceInstance;
+import org.springframework.cloud.client.discovery.DiscoveryClient;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.core.ParameterizedTypeReference;
@@ -23,6 +25,7 @@ import org.springframework.web.client.RestTemplate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -40,6 +43,7 @@ import java.util.stream.Collectors;
 public class CartServiceImpl extends ServiceImpl<CartMapper, Cart> implements ICartService {
 
     private final RestTemplate restTemplate;
+    private final DiscoveryClient discoveryClient;
 
     @Override
     public void addItem2Cart(CartFormDTO cartFormDTO) {
@@ -83,16 +87,22 @@ public class CartServiceImpl extends ServiceImpl<CartMapper, Cart> implements IC
         // 1.获取商品id
         Set<Long> itemIds = vos.stream().map(CartVO::getItemId).collect(Collectors.toSet());
         // 2.查询商品
-        // 2.1.利用RestTemplate发起http请求，得到http的响应
+        // 2.1.利用DiscoveryClient获取item-service实例列表
+        List<ServiceInstance> instances = discoveryClient.getInstances("item-service");
+        // 2.2.随机选择一个实例
+        ServiceInstance instance = instances.get(new Random().nextInt(instances.size()));
+        // 2.3.拼接url
+        String url = "http://" + instance.getHost() + ":" + instance.getPort() + "/items?ids={ids}";
+        // 2.4.发起请求
         ResponseEntity<List<ItemDTO>> response = restTemplate.exchange(
-                "http://localhost:8081/items?ids={ids}",
+                url,
                 HttpMethod.GET,
                 null,
                 new ParameterizedTypeReference<List<ItemDTO>>() {
                 },
                 Map.of("ids", CollUtils.join(itemIds, ","))
         );
-        // 2.2.解析响应
+        // 2.5.解析响应
         if (!response.getStatusCode().is2xxSuccessful()) {
             return;
         }
