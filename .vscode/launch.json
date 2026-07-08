@@ -1,0 +1,33 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "java",
+            "name": "ItemApplication",
+            "request": "launch",
+            "mainClass": "ItemApplication",
+            "projectName": "item-service"
+        },
+        {
+            "type": "java",
+            "name": "ItemApplication",
+            "request": "launch",
+            "mainClass": "com.hmall.item.ItemApplication",
+            "projectName": "item-service"
+        },
+        {
+            "type": "java",
+            "name": "HMallApplication (hm-service)",
+            "request": "launch",
+            "mainClass": "com.hmall.HMallApplication",
+            "projectName": "hm-service"
+        },
+        {
+            "type": "java",
+            "name": "ItemApplication (item-service)",
+            "request": "launch",
+            "mainClass": "com.hmall.item.ItemApplication",
+            "projectName": "item-service"
+        }
+    ]
+}

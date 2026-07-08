@@ -4,6 +4,10 @@ server:
 spring:
   application:
     name: item-service
+  cloud:
+    nacos:
+      discovery:
+        server-addr: localhost:8848
   datasource:
     url: jdbc:mysql://${hmall.db.host:localhost}:3306/hmall-item?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=Asia/Shanghai
     username: ${hmall.db.username:root}
