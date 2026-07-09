@@ -9,6 +9,9 @@ spring:
     nacos:
       discovery:
         server-addr: 127.0.0.1:8848
+  feign:
+    okhttp:
+      enabled: true
   datasource:
     url: jdbc:mysql://${hm.db.host}:3307/hm-cart?useUnicode=true&characterEncoding=UTF-8&autoReconnect=true&serverTimezone=Asia/Shanghai
     driver-class-name: com.mysql.cj.jdbc.Driver

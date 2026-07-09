@@ -4,12 +4,11 @@ import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.hmall.domain.dto.CartFormDTO;
-import com.hmall.domain.dto.ItemDTO;
+
 import com.hmall.domain.po.Cart;
 import com.hmall.domain.vo.CartVO;
 import com.hmall.mapper.CartMapper;
 import com.hmall.service.ICartService;
-import com.hmall.client.ItemClient;
 import com.hmall.common.exception.BadRequestException;
 import com.hmall.common.exception.BizIllegalException;
 import com.hmall.common.utils.BeanUtils;
@@ -31,7 +30,8 @@ import java.util.Random;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-
+import com.hmall.api.client.ItemClient;
+import com.hmall.api.dto.ItemDTO;
 /**
  * <p>
  * 订单详情表 服务实现类
