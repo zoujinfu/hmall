@@ -9,6 +9,8 @@ import com.hmall.domain.po.Cart;
 import com.hmall.domain.vo.CartVO;
 import com.hmall.mapper.CartMapper;
 import com.hmall.service.ICartService;
+import com.hmall.client.ItemClient;
+import com.hmall.common.exception.BadRequestException;
 import com.hmall.common.exception.BizIllegalException;
 import com.hmall.common.utils.BeanUtils;
 import com.hmall.common.utils.CollUtils;
@@ -44,6 +46,7 @@ public class CartServiceImpl extends ServiceImpl<CartMapper, Cart> implements IC
 
     private final RestTemplate restTemplate;
     private final DiscoveryClient discoveryClient;
+    private final ItemClient itemClient;
 
     @Override
     public void addItem2Cart(CartFormDTO cartFormDTO) {
@@ -87,26 +90,23 @@ public class CartServiceImpl extends ServiceImpl<CartMapper, Cart> implements IC
         // 1.获取商品id
         Set<Long> itemIds = vos.stream().map(CartVO::getItemId).collect(Collectors.toSet());
         // 2.查询商品
-        // 2.1.利用DiscoveryClient获取item-service实例列表
-        List<ServiceInstance> instances = discoveryClient.getInstances("item-service");
-        // 2.2.随机选择一个实例
-        ServiceInstance instance = instances.get(new Random().nextInt(instances.size()));
-        // 2.3.拼接url
-        String url = "http://" + instance.getHost() + ":" + instance.getPort() + "/items?ids={ids}";
-        // 2.4.发起请求
-        ResponseEntity<List<ItemDTO>> response = restTemplate.exchange(
-                url,
-                HttpMethod.GET,
-                null,
-                new ParameterizedTypeReference<List<ItemDTO>>() {
-                },
-                Map.of("ids", CollUtils.join(itemIds, ","))
-        );
-        // 2.5.解析响应
-        if (!response.getStatusCode().is2xxSuccessful()) {
-            return;
-        }
-        List<ItemDTO> items = response.getBody();
+        // // 2.1.利用DiscoveryClient获取item-service实例列表
+        // List<ServiceInstance> instances = discoveryClient.getInstances("item-service");
+        // // 2.2.随机选择一个实例
+        // ServiceInstance instance = instances.get(new Random().nextInt(instances.size()));
+        // // 2.3.拼接url
+        // String url = "http://" + instance.getHost() + ":" + instance.getPort() + "/items?ids={ids}";
+        // // 2.4.发起请求
+        // ResponseEntity<List<ItemDTO>> response = restTemplate.exchange(
+        //         url,
+        //         HttpMethod.GET,
+        //         null,
+        //         new ParameterizedTypeReference<List<ItemDTO>>() {
+        //         },
+        //         Map.of("ids", CollUtils.join(itemIds, ","))
+        // );
+        // // 2.5.解析响应
+        List<ItemDTO> items = itemClient.queryItemByIds(itemIds);
         if (CollUtils.isEmpty(items)) {
             return;
         }
