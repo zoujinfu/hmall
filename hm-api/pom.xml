@@ -10,7 +10,6 @@
         <version>1.0.0</version>
     </parent>
 
-    <groupId>com.hmall.api</groupId>
     <artifactId>hm-api</artifactId>
 
     <properties>

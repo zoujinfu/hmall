@@ -3,6 +3,27 @@
     "configurations": [
         {
             "type": "java",
+            "name": "TradeApplication",
+            "request": "launch",
+            "mainClass": "com.hmall.trade.TradeApplication",
+            "projectName": "com.hmall.trade-trade-service"
+        },
+        {
+            "type": "java",
+            "name": "PayApplication",
+            "request": "launch",
+            "mainClass": "com.hmall.pay.PayApplication",
+            "projectName": "com.heima-trade-service"
+        },
+        {
+            "type": "java",
+            "name": "PayApplication",
+            "request": "launch",
+            "mainClass": "PayApplication",
+            "projectName": "com.heima-trade-service"
+        },
+        {
+            "type": "java",
             "name": "UserApplication",
             "request": "launch",
             "mainClass": "com.hmall.user.UserApplication",
