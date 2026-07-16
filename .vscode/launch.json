@@ -3,6 +3,13 @@
     "configurations": [
         {
             "type": "java",
+            "name": "GatewayApplication",
+            "request": "launch",
+            "mainClass": "com.hmall.gateway.GatewayApplication",
+            "projectName": "hm-gateway"
+        },
+        {
+            "type": "java",
             "name": "TradeApplication",
             "request": "launch",
             "mainClass": "com.hmall.trade.TradeApplication",

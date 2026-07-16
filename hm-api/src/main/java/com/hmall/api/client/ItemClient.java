@@ -19,5 +19,5 @@ public interface ItemClient {
     List<ItemDTO> queryItemByIds(@RequestParam("ids") Collection<Long> ids);
 
     @PutMapping("/items/stock/deduct")
-    void deductStock(@RequestBody List<OrderDetailDTO> items);
+    void deductStock(@RequestBody List<com.hmall.trade.domain.dto.OrderDetailDTO> detailDTOS);
 }
