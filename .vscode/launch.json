@@ -20,14 +20,14 @@
             "name": "PayApplication",
             "request": "launch",
             "mainClass": "com.hmall.pay.PayApplication",
-            "projectName": "com.heima-trade-service"
+            "projectName": "pay-service"
         },
         {
             "type": "java",
             "name": "PayApplication",
             "request": "launch",
             "mainClass": "PayApplication",
-            "projectName": "com.heima-trade-service"
+            "projectName": "pay-service"
         },
         {
             "type": "java",

@@ -1,6 +1,14 @@
 server:
   port: 8081
-
+seata:
+  registry:
+    type: file
+  tx-service-group: hmall
+  service:
+    vgroup-mapping:
+      hmall: "default"
+    grouplist:
+      default: 127.0.0.1:8099
 spring:
   application:
     name: item-service
@@ -9,9 +17,9 @@ spring:
       discovery:
         server-addr: localhost:8848
   datasource:
-    url: jdbc:mysql://${hmall.db.host:localhost}:3306/hmall-item?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=Asia/Shanghai
+    url: jdbc:mysql://${hmall.db.host:localhost}:3307/hm-item?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
     username: ${hmall.db.username:root}
-    password: ${hmall.db.password:root}
+    password: ${hmall.db.password:123}
     driver-class-name: com.mysql.cj.jdbc.Driver
 mybatis-plus:
   configuration:

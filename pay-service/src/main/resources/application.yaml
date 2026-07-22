@@ -13,6 +13,12 @@ spring:
   cloud:
     nacos:
       server-addr: 127.0.0.1
+  rabbitmq:
+    host: 127.0.0.1
+    port: 5672
+    virtual-host: /hmall
+    username: hmall
+    password: 123
 mybatis-plus:
   configuration:
     default-enum-type-handler: com.baomidou.mybatisplus.core.handlers.MybatisEnumTypeHandler
