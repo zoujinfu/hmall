@@ -1,4 +1,4 @@
-package com.hmall.domain.vo;
+package com.hmall.api.dto;
 
 import io.swagger.annotations.ApiModel;
 import io.swagger.annotations.ApiModelProperty;
@@ -12,8 +12,8 @@ import java.time.LocalDateTime;
  * </p>
  */
 @Data
-@ApiModel(description = "支付单vo实体")
-public class PayOrderVO {
+@ApiModel(description = "支付单数据传输实体")
+public class PayOrderDTO {
     @ApiModelProperty("id")
     private Long id;
     @ApiModelProperty("业务订单号")

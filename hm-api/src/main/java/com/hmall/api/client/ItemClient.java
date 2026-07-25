@@ -20,4 +20,7 @@ public interface ItemClient {
 
     @PutMapping("/items/stock/deduct")
     void deductStock(@RequestBody List<OrderDetailDTO> detailDTOS);
+
+    @PutMapping("/items/stock/restore")
+    void restoreStock(List<OrderDetailDTO> stockDTOs);
 }

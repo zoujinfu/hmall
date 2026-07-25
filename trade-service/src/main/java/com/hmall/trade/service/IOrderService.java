@@ -9,4 +9,7 @@ public interface IOrderService extends IService<Order> {
     Long createOrder(OrderFormDTO orderFormDTO);
 
     void markOrderPaySuccess(Long orderId);
+
+    //取消订单
+    void cancelOrder(Long orderId);
 }

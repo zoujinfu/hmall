@@ -108,4 +108,42 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         }
         return details;
     }
+
+    @Override
+    @GlobalTransactional
+    public void cancelOrder(Long orderId) {
+        //1.查询订单
+        Order order = getById(orderId);
+        if (order == null) {
+            throw new BadRequestException("订单不存在");
+        }
+        //2.判断订单状态,是否为未支付
+        if (order.getStatus() != 1) {
+            return;
+        }
+        //3.更新订单状态为已取消
+        Order updateOrder = new Order();
+        updateOrder.setId(orderId);
+        updateOrder.setStatus(5);
+        updateOrder.setCloseTime(LocalDateTime.now());
+        updateById(updateOrder);
+
+        //4.查询订单详情,获取商品信息
+        List<OrderDetail> details = detailService.lambdaQuery()
+                .eq(OrderDetail::getOrderId, orderId)
+                .list();
+
+        //5.修复库存
+        if (details != null && !details.isEmpty()) {
+            List<OrderDetailDTO> stockDTOs = details.stream()
+                    .map(detail -> {
+                        OrderDetailDTO dto = new OrderDetailDTO();
+                        dto.setItemId(detail.getItemId());
+                        dto.setNum(detail.getNum());
+                        return dto;
+                    }).collect(Collectors.toList());
+
+            itemClient.restoreStock(stockDTOs);
+        }
+    }
 }

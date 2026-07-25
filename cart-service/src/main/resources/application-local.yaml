@@ -1,4 +1,6 @@
 hm:
   db:
     host: localhost
+    port: 3307
+    database: hm-cart
     pw: 123

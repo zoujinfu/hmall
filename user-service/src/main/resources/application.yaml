@@ -3,13 +3,6 @@ server:
 spring:
   application:
     name: user-service # 服务名称
-  profiles:
-    active: local
-  datasource:
-    url: jdbc:mysql://${hm.db.host}:3307/hm-user?useUnicode=true&characterEncoding=UTF-8&autoReconnect=true&serverTimezone=Asia/Shanghai
-    driver-class-name: com.mysql.cj.jdbc.Driver
-    username: root
-    password: ${hm.db.pw}
   cloud:
     nacos:
       discovery:
