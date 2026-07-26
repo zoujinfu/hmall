@@ -1,0 +1,117 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: mysql
+    restart: always
+    ports:
+      - '3307:3306'
+    environment:
+      MYSQL_ROOT_PASSWORD: '123'
+      TZ: Asia/Shanghai
+    volumes:
+      - mysql_data:/var/lib/mysql
+      # 挂载 SQL 脚本到初始化目录，容器首次启动时自动按文件名顺序执行
+      - ./sql:/docker-entrypoint-initdb.d
+    networks:
+      - hm-net
+
+  nacos:
+    image: nacos/nacos-server:v2.1.0-slim
+    container_name: nacos
+    restart: always
+    ports:
+      - '8848:8848'
+      - '9848:9848'
+      - '9849:9849'
+    env_file:
+      - ./nacos/custom.env
+    depends_on:
+      - mysql
+    networks:
+      - hm-net
+
+  seata:
+    image: seataio/seata-server:1.5.2
+    container_name: seata
+    restart: always
+    ports:
+      - '8099:8099'
+      - '7099:7099'
+    environment:
+      - SEATA_PORT=8099
+      - SEATA_IP=127.0.0.1
+    entrypoint:
+      - java
+      - -Djava.security.egd=file:/dev/./urandom
+      - -server
+      - -Xss512k
+      - -XX:+UnlockExperimentalVMOptions
+      - -XX:+UseContainerSupport
+      - -XX:SurvivorRatio=10
+      - -XX:MetaspaceSize=128m
+      - -XX:MaxMetaspaceSize=256m
+      - -XX:MaxDirectMemorySize=1024m
+      - -XX:-OmitStackTraceInFastThrow
+      - -XX:-UseAdaptiveSizePolicy
+      - -XX:+HeapDumpOnOutOfMemoryError
+      - -XX:HeapDumpPath=/var/log/seata_heapdump.hprof
+      - -XX:+DisableExplicitGC
+      - -XX:+CMSParallelRemarkEnabled
+      - -XX:+UseCMSInitiatingOccupancyOnly
+      - -XX:CMSInitiatingOccupancyFraction=75
+      - -Dseata.registry.nacos.ip=127.0.0.1
+      - -Xloggc:/var/log/seata_gc.log
+      - -verbose:gc
+      - -Dio.netty.leakDetectionLevel=advanced
+      - -Dlogback.color.disable-for-bat=true
+      - -cp
+      - /seata-server/resources:/seata-server/classes:/seata-server/libs/*
+      - io.seata.server.ServerApplication
+      - --host
+      - 127.0.0.1
+    volumes:
+      - ./seata:/seata-server/resources
+    privileged: true
+    depends_on:
+      - mysql
+      - nacos
+    networks:
+      - hm-net
+
+  sentinel:
+    image: bladex/sentinel-dashboard:1.8.6
+    container_name: sentinel
+    restart: always
+    ports:
+      - '8090:8080'
+    environment:
+      - auth.username=sentinel
+      - auth.password=sentinel
+    networks:
+      - hm-net
+
+  mq:
+    image: rabbitmq:3.8-management
+    container_name: mq
+    hostname: mq
+    restart: always
+    ports:
+      - '15672:15672'
+      - '5672:5672'
+    environment:
+      RABBITMQ_DEFAULT_USER: itheima
+      RABBITMQ_DEFAULT_PASS: '123321'
+    volumes:
+      - mq-plugins:/plugins
+      - mq_data:/var/lib/rabbitmq
+    networks:
+      - hm-net
+
+networks:
+  hm-net:
+    driver: bridge
+
+volumes:
+  mysql_data:
+  mq_data:
+  mq-plugins:

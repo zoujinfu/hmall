@@ -1,0 +1,22 @@
+registry {
+  type = nacos
+
+  nacos {
+    application = seata-server
+    serverAddr = "nacos:8848"
+    group = DEFAULT_GROUP
+    namespace = ""
+    cluster = default
+    username = nacos
+    password = nacos
+    ip = "127.0.0.1"
+  }
+}
+
+config {
+  type = file
+
+  file {
+    name = "file:/seata-server/resources/file.conf"
+  }
+}
