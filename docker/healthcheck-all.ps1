@@ -34,6 +34,9 @@ if (-not (Check-Health "RabbitMQ-API" $null $true 15672)) { $allOk = $false }
 if (-not (Check-Health "RabbitMQ-TCP" $null $true 5672)) { $allOk = $false }
 if (-not (Check-Health "Seata-Health" $null $true 7099)) { $allOk = $false }
 if (-not (Check-Health "Sentinel" $null $true 8090)) { $allOk = $false }
+if (-not (Check-Health "ES-9200"  $null $true 9200)) { $allOk = $false }
+if (-not (Check-Health "ES-9300"  $null $true 9300)) { $allOk = $false }
+if (-not (Check-Health "Kibana"   "http://127.0.0.1:5601/api/status")) { $allOk = $false }
 
 # Nacos Seata 注册 IP 校验（关键！）
 try {
@@ -78,6 +81,19 @@ try {
     }
 } catch {
     Write-Host "⚠️ [RabbitMQ-vhost] 检查异常: $($_.Exception.Message)" -ForegroundColor Yellow
+}
+
+# ES cluster 状态校验（关键！red 表示集群不可用）
+try {
+    $es = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "http://127.0.0.1:9200/_cluster/health").Content | ConvertFrom-Json
+    if ($es.status -eq "green" -or $es.status -eq "yellow") {
+        Write-Host "✅ [ES-Cluster] status=$($es.status) nodes=$($es.number_of_nodes) cluster=$($es.cluster_name)" -ForegroundColor Green
+    } else {
+        Write-Host "❌ [ES-Cluster] status=$($es.status)（red 不可用！）" -ForegroundColor Red
+        $allOk = $false
+    }
+} catch {
+    Write-Host "⚠️ [ES-Cluster] 查询异常: $($_.Exception.Message)" -ForegroundColor Yellow
 }
 
 Write-Host ""

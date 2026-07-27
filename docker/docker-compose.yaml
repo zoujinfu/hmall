@@ -4,6 +4,7 @@ services:
     container_name: mysql
     restart: unless-stopped
     stop_grace_period: 60s
+    mem_limit: 2g
     ports:
       - '3307:3306'
     environment:
@@ -26,6 +27,7 @@ services:
     image: nacos/nacos-server:v2.1.0-slim
     container_name: nacos
     restart: unless-stopped
+    mem_limit: 1500m
     ports:
       - '8848:8848'
       - '9848:9848'
@@ -50,6 +52,7 @@ services:
     hostname: mq
     restart: unless-stopped
     stop_grace_period: 30s
+    mem_limit: 512m
     ports:
       - '15672:15672'
       - '5672:5672'
@@ -80,6 +83,7 @@ services:
     image: seataio/seata-server:1.5.2
     container_name: seata
     restart: unless-stopped
+    mem_limit: 2g
     ports:
       - '8099:8099'
       - '7099:7099'
@@ -135,6 +139,7 @@ services:
     image: bladex/sentinel-dashboard:1.8.6
     container_name: sentinel
     restart: unless-stopped
+    mem_limit: 512m
     ports:
       - '8090:8858'
     environment:
@@ -152,6 +157,52 @@ services:
     networks:
       - hm-net
 
+  es:
+    image: elasticsearch:7.12.1
+    container_name: es
+    restart: unless-stopped
+    stop_grace_period: 60s
+    mem_limit: 1.5g
+    ports:
+      - '9200:9200'
+      - '9300:9300'
+    environment:
+      - discovery.type=single-node
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+      - es-plugins:/usr/share/elasticsearch/plugins
+    privileged: true
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    networks:
+      - hm-net
+
+  kibana:
+    image: kibana:7.12.1
+    container_name: kibana
+    restart: unless-stopped
+    mem_limit: 768m
+    ports:
+      - '5601:5601'
+    environment:
+      - ELASTICSEARCH_HOSTS=http://es:9200
+    depends_on:
+      es:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:5601/api/status || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 90s
+    networks:
+      - hm-net
+
 networks:
   hm-net:
     driver: bridge
@@ -164,3 +215,5 @@ volumes:
     external: true
   mq_data:
   mq-plugins:
+  es-data:
+  es-plugins:

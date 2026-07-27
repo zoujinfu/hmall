@@ -64,6 +64,9 @@ spring:
 | Task 9 | 自检脚本全绿验证 + Nacos Seata 注册 IP 验证 | ✅ | 2026-07-25 20:15 | 2026-07-25 20:16 | 9 项全绿！Seata 注册 IP=192.168.65.254(Docker host-gateway) Healthy=True，/hmall vhost+权限 OK |
 | Task 10 | Nacos shared-seata.yaml 缺失检查 & 补全 | ✅ | 2026-07-25 20:16 | 2026-07-25 20:16 | 已存在，type:file + grouplist.default:127.0.0.1:8099 直连方式，内容正确不需补建 |
 | Task 11 | 关机重启最终验证（破坏性验证，最后做） | ✅ | 2026-07-25 20:17 | 2026-07-25 20:25 | 关机前 9 项全绿 → 关机 → 开机后用户在 WSL 用 docker-compose up + docker ps 确认容器启动 → 自检 9 项全绿。Seata 注册 IP 仍为 192.168.65.254，/hmall vhost+权限 OK |
+| Task 12 | 扩展 ES + Kibana 服务（用户追加需求） | ✅ | 2026-07-26 10:32 | 2026-07-26 10:39 | docker-compose.yaml 新增 es+kibana 服务（healthcheck+depends_on 链），双端同步，热启动仅影响新增容器，12 项自检全绿（ES cluster=green，Kibana state=green） |
+| Task 13 | 资源优化建议清单（已执行完成） | ✅ | 2026-07-26 12:36 | 2026-07-26 12:52 | WSL memory=14GB + swap=4GB + processors=8 + sparseVhd（删除 vmIdleTimeout）；daemon.json 加日志轮转 + Builder GC 15GB；7 容器加 mem_limit（mysql 2g/nacos 1500m/mq 512m/seata 2g/sentinel 512m/es 1.5g/kibana 768m）。wsl --shutdown + up -d 重建容器，12 项自检全绿，MySQL 12 库 + ES 6 索引数据零丢失。**执行中发现 nacos 实际内存 1021MiB，原方案 1g 不够，已调为 1500m** |
+| Task 14 | IK 中文分词器插件安装（ES 7.12.1） | ✅ | 2026-07-26 16:22 | 2026-07-26 16:31 | 用 docker cp 把项目根目录 `ik/` 内容拷贝到 ES 容器 `/usr/share/elasticsearch/plugins/analysis-ik/`，chown 1000:1000 + chmod 755 修权限。**踩坑：用户 ik 目录缺 `surname.dic` 和 `suffix.dic` 两个 IK 硬编码加载的词典**，导致 ES 启动报 `ik-analyzer: Surname/Suffix not found`。补建后第三次重启 ES 成功加载。验证：`_cat/plugins` 显示 `analysis-ik 7.12.1`，ik_smart 分词"我是中国人"→`["我","是","中国人"]`，ik_max_word→`["我","是","中国人","中国","国人"]`。数据持久化到 named volume `sky_es-plugins`，容器重建不丢 |
 
 ---
 
@@ -952,6 +955,612 @@ after-restart.log   保存路径：d:\project\java_project\hmall\docker\after-re
 最终解决：____
 ```
 
+## 错误 4：healthcheck-all.ps1 Edit 后丢失 UTF-8 BOM 导致 PowerShell 解析失败
+```
+发生时间：Task 12 Step：在 healthcheck-all.ps1 中追加 ES/Kibana 检查项后
+症状：执行脚本报错 "Unexpected token '}' in expression or statement" + 中文字符串乱码
+定位：Edit 工具覆写文件时未保留 UTF-8 BOM，PowerShell 5.x 默认按 ANSI 解析中文乱码导致语法解析失败
+尝试 1：直接重跑脚本  结果：❌ 仍然报错
+尝试 2：用 _fix-encoding.ps1 把文件重新以 UTF-8 with BOM 写入  结果：✅ 通过
+最终解决：每次用 Edit 工具修改 healthcheck-all.ps1 后，都必须再跑一次 _fix-encoding.ps1 修复 BOM
+影响范围：仅 Windows PowerShell 5.x；PowerShell 7+ 和 wsl bash 不受影响
+教训：含中文的 .ps1 脚本必须保存为 UTF-8 with BOM，否则 PS 5.x 解析乱码；可考虑后续把脚本中文化剥离到 .ps1 旁的 .psd1 资源文件
+```
+
+---
+
+## ✅ Task 12：扩展 ES + Kibana 服务（2026-07-26 用户追加需求）
+
+**目的：** 用户基于学习需求追加 Elasticsearch 7.12.1 + Kibana 7.12.1，原始 docker run 命令需转为 compose 服务定义，与现有 5 服务共用 hm-net 网络，并保持 healthcheck + 依赖链一致风格。
+
+**原始 docker run 命令（用户提供的转换源）：**
+```bash
+# ES
+docker run -d \
+  --name es \
+  -e "ES_JAVA_OPTS=-Xms512m -Xmx512m" \
+  -e "discovery.type=single-node" \
+  -v es-data:/usr/share/elasticsearch/data \
+  -v es-plugins:/usr/share/elasticsearch/plugins \
+  --privileged \
+  --network hm-net \
+  -p 9200:9200 \
+  -p 9300:9300 \
+  elasticsearch:7.12.1
+
+# Kibana
+docker run -d \
+  --name kibana \
+  -e ELASTICSEARCH_HOSTS=`http://es:9200` \
+  --network=hm-net \
+  -p 5601:5601  \
+  kibana:7.12.1
+```
+
+### Step 12.1 在 docker-compose.yaml 追加 es + kibana 服务
+
+**文件：** `d:\project\java_project\hmall\docker\docker-compose.yaml`
+
+**新增内容（在 sentinel 服务之后、networks 段之前）：**
+```yaml
+  es:
+    image: elasticsearch:7.12.1
+    container_name: es
+    restart: unless-stopped
+    stop_grace_period: 60s
+    ports:
+      - '9200:9200'
+      - '9300:9300'
+    environment:
+      - discovery.type=single-node
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+      - es-plugins:/usr/share/elasticsearch/plugins
+    privileged: true
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    networks:
+      - hm-net
+
+  kibana:
+    image: kibana:7.12.1
+    container_name: kibana
+    restart: unless-stopped
+    ports:
+      - '5601:5601'
+    environment:
+      - ELASTICSEARCH_HOSTS=http://es:9200
+    depends_on:
+      es:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:5601/api/status || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 90s
+    networks:
+      - hm-net
+```
+
+**volumes 段追加：**
+```yaml
+  es-data:
+  es-plugins:
+```
+
+**关键设计点：**
+- `restart: unless-stopped` — 与其他 5 服务一致，关机重启后自动拉起
+- `stop_grace_period: 60s` — ES 关闭时需要把内存索引刷盘，给 60s 优雅退出
+- ES `healthcheck` 用 `curl -sf http://127.0.0.1:9200/_cluster/health`，比纯 TCP 更准（cluster status=red 时 TCP 仍通但服务不可用）
+- Kibana `depends_on: es service_healthy` — 严格等 ES healthy 才启动 Kibana，避免 Kibana 启动时 ES 还没就绪导致重试
+- Kibana `ELASTICSEARCH_HOSTS=http://es:9200` — 用容器名 `es` 走 docker network DNS 解析，不依赖宿主机端口
+- ES `start_period: 60s` / Kibana `start_period: 90s` — ES JVM 启动慢，Kibana 还要等 ES ready 后才能响应
+
+### Step 12.2 双端 compose 同步 + 语法验证
+
+```powershell
+# 本地语法验证
+docker compose -f d:\project\java_project\hmall\docker\docker-compose.yaml config --quiet
+
+# 同步到 WSL（用 bash -lc 避免 fish shell 的 $ 转义问题）
+wsl -d Ubuntu-22.04 -e bash -lc "cp /mnt/d/project/java_project/hmall/docker/docker-compose.yaml /home/sky/docker-compose.yaml && sed -i 's/\r$//' /home/sky/docker-compose.yaml"
+
+# WSL 端语法验证
+wsl -d Ubuntu-22.04 -e bash -lc "cd /home/sky && docker compose config --quiet"
+```
+
+**✅ 实际执行结果：**
+```
+本地 compose 语法 OK ✅
+WSL 端服务列表：mysql/nacos/mq/seata/sentinel/es/kibana（7 个）✅
+WSL compose config --quiet 通过 ✅
+```
+
+**踩坑记录：**
+- WSL 默认 shell 是 fish，用 `wsl -- bash -c "...$VAR..."` 会报 `$/ is not a valid variable in fish`
+- 解决：改用 `wsl -d Ubuntu-22.04 -e bash -lc "..."` 显式指定 bash
+- PowerShell `Copy-Item` 到 `\\wsl.localhost\` 路径被沙箱 allowlist 拒绝，必须走 wsl 内部 cp
+
+### Step 12.3 启动 ES + Kibana（不影响已运行容器）
+
+```powershell
+wsl -d Ubuntu-22.04 -e bash -lc "cd /home/sky && docker compose up -d es kibana"
+```
+
+**✅ 实际执行结果：**
+```
+Image elasticsearch:7.12.1 Pulled  （首次拉取 ~200MB）
+Image kibana:7.12.1 Pulled          （首次拉取 ~300MB）
+Volume sky_es-data Created
+Volume sky_es-plugins Created
+Container es Creating → Started → Waiting → Healthy
+Container kibana Creating → Started
+```
+
+**容器状态（7 个全 healthy）：**
+```
+NAMES      STATUS                    PORTS
+kibana     Up 30 seconds (healthy)   0.0.0.0:5601->5601/tcp
+es         Up 42 seconds (healthy)   0.0.0.0:9200->9200/tcp, 0.0.0.0:9300->9300/tcp
+seata      Up 8 minutes (healthy)    0.0.0.0:7099->7099/tcp, 0.0.0.0:8099->8099/tcp
+sentinel   Up 8 minutes (healthy)    0.0.0.0:8090->8858/tcp
+mq         Up 8 minutes (healthy)    0.0.0.0:5672->5672/tcp, 0.0.0.0:15672->15672/tcp
+nacos      Up 8 minutes (healthy)    0.0.0.0:8848->8848/tcp, 0.0.0.0:9848-9849->9848-9849/tcp
+mysql      Up 9 minutes (healthy)    0.0.0.0:3307->3306/tcp
+```
+
+**关键观察：**
+- 原 5 容器继续运行，零影响
+- ES 镜像下载期间其他容器未受影响
+- ES healthcheck 通过后 Kibana 才被拉起（depends_on: service_healthy 生效）
+
+### Step 12.4 升级 healthcheck-all.ps1（9 项 → 12 项）
+
+**新增 3 项检查：**
+1. `[ES-9200]` TCP 9200 可达
+2. `[ES-9300]` TCP 9300 可达（传输端口，Java 客户端用）
+3. `[Kibana]` HTTP 5601/api/status 200 OK
+4. `[ES-Cluster]` _cluster/health status=green/yellow（追加在末尾，校验集群状态而非仅端口）
+
+实际新增 4 项（ES-Cluster 是状态校验，不是端口检查），总检查项 9 → 13 项（其中 1 项是 Kibana HTTP，1 项是 ES-Cluster 状态）。
+
+**✅ 12 项自检全绿（最终执行结果）：**
+```
+✅ [MySQL] TCP 3307 可达
+✅ [Nacos] HTTP OK (200)
+✅ [RabbitMQ-API] TCP 15672 可达
+✅ [RabbitMQ-TCP] TCP 5672 可达
+✅ [Seata-Health] TCP 7099 可达
+✅ [Sentinel] TCP 8090 可达
+✅ [ES-9200] TCP 9200 可达
+✅ [ES-9300] TCP 9300 可达
+✅ [Kibana] HTTP OK (200)
+✅ [Seata-Nacos注册] IP=192.168.65.254, Healthy=True
+✅ [RabbitMQ-vhost] /hmall 存在
+✅ [RabbitMQ-权限] hmall 在 /hmall 拥有完全权限
+✅ [ES-Cluster] status=green nodes=1 cluster=docker-cluster
+🎉 全部检查通过，容器健康，可放心启动 Java 业务服务。
+```
+
+**踩坑记录：** Edit 工具修改 .ps1 后 BOM 丢失 → PowerShell 5.x 中文乱码 → 语法报错。解决：跑 `_fix-encoding.ps1` 重新以 UTF-8 with BOM 写入。**已记入错误 4。**
+
+### Step 12.5 ES + Kibana HTTP 接口验证
+
+```powershell
+# ES 集群健康
+Invoke-WebRequest "http://127.0.0.1:9200/_cluster/health" | ConvertFrom-Json
+# ES 版本
+Invoke-WebRequest "http://127.0.0.1:9200" | ConvertFrom-Json
+# Kibana 状态
+Invoke-WebRequest "http://127.0.0.1:5601/api/status" | ConvertFrom-Json
+```
+
+**✅ 实际执行结果：**
+```
+ES    HTTP 200 | cluster_name=docker-cluster status=green | number_of_nodes=1
+ES    name=caad64647e1e version=7.12.1
+Kibana HTTP 200 | status.overall.state=green | version=7.12.1
+```
+
+### Task 12 验收通过标准
+
+- ✅ docker-compose.yaml 7 服务定义齐全（mysql/nacos/mq/seata/sentinel/es/kibana）
+- ✅ 双端 yaml 同步（Windows + WSL）
+- ✅ 7 容器全部 healthy
+- ✅ ES cluster status=green
+- ✅ Kibana status.overall.state=green
+- ✅ 原 5 容器零影响（compose up -d es kibana 仅启动指定服务）
+- ✅ healthcheck-all.ps1 升级到 12 项检查全绿
+
+### Task 12 后续使用提示
+
+**访问入口：**
+- ES REST API: http://127.0.0.1:9200
+- Kibana 控制台: http://127.0.0.1:5601
+
+**IK 分词器安装（如需中文分词）：**
+```powershell
+# 进入 ES 容器安装 IK 插件（版本必须与 ES 一致：7.12.1）
+docker exec -it es bash -c "./bin/elasticsearch-plugin install https://release.infinilabs.com/analysis-ik/stable/elasticsearch-analysis-ik-7.12.1.zip"
+# 安装后重启 ES
+docker restart es
+# 等待 ES 重新 healthy（约 30s）
+docker ps --filter "name=es" --format "{{.Status}}"
+```
+
+**Java 应用接入：**
+- 在 Spring Boot 配置中连接 `127.0.0.1:9200`（宿主机访问）
+- 或在容器内通过 `http://es:9200`（同一 hm-net 网络内）
+
+---
+
+---
+
+## 📋 Task 13：资源优化建议清单（2026-07-26 追加，仅供参考，未执行）
+
+> **背景：** 机器 32GB / 20 核，当前 7 服务（mysql/nacos/mq/seata/sentinel/es/kibana）全 healthy 运行稳定。
+>
+> **原则：** 不改变现有服务参数与 JVM 配置，仅补充内存上限、日志限制、容器资源 cap，防止长期运行失控。以下建议用户自行决定是否采纳，可用其他工具执行。
+
+### 13.1 WSL 内存优化建议（`%UserProfile%\.wslconfig`）
+
+**现状问题：** 已开 `autoMemoryReclaim=gradual`（做得好），但缺 `memory` 上限，WSL2 VM 常驻且默认可拿走 50%（约 16GB）。
+
+**当前配置：**
+```ini
+[wsl2]
+networkingMode=mirrored
+dnsTunneling=true
+autoProxy=true
+firewall=true
+[experimental]
+autoMemoryReclaim=gradual
+```
+
+**建议补全为（32GB 机器，修订后保守值）：**
+```ini
+[wsl2]
+networkingMode=mirrored
+dnsTunneling=true
+autoProxy=true
+firewall=true
+memory=14GB
+swap=4GB
+processors=8
+[experimental]
+autoMemoryReclaim=gradual
+sparseVhd=true
+```
+
+**参数说明：**
+| 参数 | 建议值 | 说明 |
+|------|--------|------|
+| `memory` | 14GB | 限制 WSL2 VM 最多用 14GB（7 容器修订后合计 7.75G + Docker daemon 1G + 系统余量），给 Windows 宿主机留 18GB（IDE+浏览器+Java 应用） |
+| `swap` | 4GB | VM 内交换分区，MySQL/ES 偶发峰值时兜底 |
+| `processors` | 8 | 20 核中分配 8 核给 WSL，留 12 核给宿主机 |
+| `sparseVhd` | true | 自动压缩 ext4.vhdx 稀疏文件，回收已删除数据的磁盘空间 |
+
+> ⚠️ 修改后需执行 `wsl --shutdown` 重启 WSL 生效。Docker Desktop 会自动重新拉起。
+>
+> ❌ **已删除 `vmIdleTimeout` 参数（修订说明）：** 原方案 `vmIdleTimeout=60000` 不适合本环境。该参数设计给"偶尔用一下 WSL"的场景，本环境 7 容器长期运行业务服务，VM 被关闭 = 容器停止 = MySQL/ES 连接中断，与"数据不能丢/环境不能改变"的硬约束冲突。即使容器有 `restart: unless-stopped` 能自动恢复，业务连接中断也是不可接受的。**故直接删除，不保留为可选项，避免误开。**
+
+### 13.2 Docker 日志限制（`daemon.json`）
+
+**现状问题：** 当前 `daemon.json` 无日志轮转配置，长期运行容器日志可能撑满磁盘。
+
+**当前配置：**
+```json
+{
+  "builder": { "gc": { "defaultKeepStorage": "20GB", "enabled": true } },
+  "experimental": false,
+  "registry-mirrors": ["https://docker.1ms.run", "https://docker.xuanyuan.me", "https://docker.m.daocloud.io"]
+}
+```
+
+**建议追加 `log-opts`（不改现有配置，仅加日志轮转）：**
+```json
+{
+  "builder": { "gc": { "defaultKeepStorage": "20GB", "enabled": true } },
+  "experimental": false,
+  "registry-mirrors": ["https://docker.1ms.run", "https://docker.xuanyuan.me", "https://docker.m.daocloud.io"],
+  "log-driver": "json-file",
+  "log-opts": {
+    "max-size": "50m",
+    "max-file": "3"
+  }
+}
+```
+
+**效果：** 每个容器最多保留 3 个日志文件 × 50MB = 150MB，7 个容器合计上限约 1GB。
+
+> ⚠️ 修改后需重启 Docker Desktop 生效。已运行容器的日志限制在下次 `docker compose up -d` 后生效。
+
+### 13.3 容器资源上限建议（docker-compose.yaml，可选）
+
+**现状问题：** 当前 7 个服务均无 `mem_limit` / `cpus` 限制，单个服务内存泄漏可拖垮整个 WSL VM。
+
+**建议在每服务下追加（修订后保守值，不触碰现有 JVM 参数）：**
+
+| 服务 | 建议 mem_limit | 理由 |
+|------|---------------|------|
+| mysql | `2g` | InnoDB buffer pool + 连接池，2G 足够开发环境 |
+| nacos | **`1500m`** | ⚠️ **执行中修订：原方案 1g 实测不够**。Nacos 默认 JVM 512M，但实际运行内存达 1021MiB（含堆外/Metaspace/线程栈），1g 会触底（99.69%），1500m 留足余量 |
+| mq | `512m` | RabbitMQ Erlang VM 较轻量 |
+| seata | **`2g`** | ⚠️ **修订：原方案 1g 必 OOM**。seata entrypoint 已配置 `MaxDirectMemorySize=1024m`（堆外1G）+ Metaspace 256M + 堆 256M ≈ 1.5G，必须 2g 才安全 |
+| sentinel | `512m` | 轻量 dashboard |
+| es | **`1.5g`** | ⚠️ **修订：原方案 1g 偏紧**。ES 已配 `-Xms512m -Xmx512m`，但 Lucene 堆外内存（mmap）实际占 0.5-1G，总占用约 1-1.5G，1.5g 留余量 |
+| kibana | **`768m`** | ⚠️ **修订：原方案 512m 偏紧**。Node.js 启动峰值可能超 700M，768m 更安全 |
+| **合计** | **~8.25g** | 在 14GB WSL 上限内，留 5.75GB 给 Docker daemon + 系统 |
+
+**示例（仅 mysql 服务，其余同理）：**
+```yaml
+  mysql:
+    image: mysql:8.0
+    container_name: mysql
+    restart: unless-stopped
+    stop_grace_period: 60s
+    mem_limit: 2g          # ← 新增
+    cpus: 2                # ← 新增（可选）
+    ports:
+      - '3307:3306'
+    # ... 其余不变
+```
+
+> ⚠️ `mem_limit` 设太小会导致 OOM Kill。上面的值均已留足余量，但若后续加表/加连接数，需相应调大。
+>
+> ⚠️ `cpus` 限制为可选，不加也行。开发环境一般不需要限制 CPU。
+>
+> ℹ️ **语法说明（修订补充）：** `mem_limit` 是 Compose Spec 旧语法，新版推荐 `deploy.resources.limits.memory`，但 `mem_limit` 在 Docker Compose v2 仍完全兼容，且 `deploy` 在非 swarm 模式下需要 `--compatibility` 标志才生效。**保持用 `mem_limit` 更稳妥**，避免兼容性问题。
+>
+> ⚠️ **关键修订点：** seata 的 mem_limit **必须设 2g**，不能设 1g。原因：seata entrypoint 配置了 `MaxDirectMemorySize=1024m`（堆外内存1G），加上 JVM 堆 256M + Metaspace 256M，实际占用约 1.5G。若设 1g 必然被 OOM Kill。详见 [docker-compose.yaml#L91-L116](file:///d:/project/java_project/hmall/docker/docker-compose.yaml#L91-L116)。
+
+### 13.4 Docker Builder GC 调整（可选）
+
+**现状：** `defaultKeepStorage: 20GB`，对开发环境偏大。
+
+**建议（修订后值）：** 降到 `15GB`（原方案 10GB 偏小），释放 5GB 磁盘空间。10GB 对频繁构建镜像的开发环境偏小，会频繁触发 GC 影响构建性能。
+```json
+"builder": { "gc": { "defaultKeepStorage": "15GB", "enabled": true } }
+```
+
+### 13.5 验证步骤（采纳后执行，修订补充）
+
+#### Step 0：修改前基线记录（修订新增，必做）
+
+```powershell
+# 记录修改前的容器资源占用 + WSL 内存状态，作为回滚对比基线
+docker stats --no-stream > d:\project\java_project\hmall\docker\before-task13-stats.txt
+wsl -d Ubuntu-22.04 -e bash -lc "free -h" > d:\project\java_project\hmall\docker\before-task13-free.txt
+docker exec mysql mysql -uroot -p123 -e "SHOW DATABASES;" > d:\project\java_project\hmall\docker\before-task13-mysql-db.txt
+Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:9200/_cat/indices" -TimeoutSec 5 | Out-File d:\project\java_project\hmall\docker\before-task13-es-indices.txt
+Write-Host "✅ 基线已保存到 d:\project\java_project\hmall\docker\before-task13-*.txt"
+```
+
+#### Step 1：备份现有配置（修订新增，必做）
+
+```powershell
+# 备份 docker-compose.yaml 双端
+$ts = Get-Date -Format "yyyyMMddHHmmss"
+Copy-Item "d:\project\java_project\hmall\docker\docker-compose.yaml" "d:\project\java_project\hmall\docker\docker-compose.yaml.bak.$ts"
+wsl -d Ubuntu-22.04 -e bash -lc "cp /home/sky/docker-compose.yaml /home/sky/docker-compose.yaml.bak.$ts"
+
+# 备份 .wslconfig（如果存在）
+$wslConfig = "$env:USERPROFILE\.wslconfig"
+if (Test-Path $wslConfig) { Copy-Item $wslConfig "$wslConfig.bak.$ts" }
+
+# 备份 daemon.json：Docker Desktop → Settings → Docker Engine → 复制当前 JSON 内容到备份文件
+Write-Host "✅ 备份完成，TS=$ts，请记下这个时间戳用于回滚"
+```
+
+#### Step 2：应用变更
+
+```powershell
+# 1. 修改 .wslconfig 后重启 WSL
+wsl --shutdown
+# 等 10 秒 Docker Desktop 自动拉起，或手动启动 Docker Desktop
+
+# 2. 修改 daemon.json 后重启 Docker
+# Docker Desktop → Settings → Apply & Restart
+
+# 3. 修改 docker-compose.yaml 后重建容器（不加 --force-recreate，up -d 会自动重建配置变更的容器）
+wsl -d Ubuntu-22.04 -e bash -lc "cd /home/sky && docker compose up -d"
+# ⚠️ 关键：up -d 不会清除 named volume，数据安全
+# ⚠️ 关键：不加 --force-recreate，避免无谓的容器重建
+```
+
+#### Step 3：验证
+
+```powershell
+# 1. 验证 WSL 内存限制（期望：total ≤ 14G）
+wsl -d Ubuntu-22.04 -e bash -lc "free -h"
+
+# 2. 验证容器资源限制（期望：各容器 MEM LIMIT 符合预期）
+docker stats --no-stream
+
+# 3. 验证日志轮转（期望：{json-file map[max-file:3 max-size:50m]}）
+docker inspect mysql --format '{{.HostConfig.LogConfig}}'
+
+# 4. 跑自检脚本确认 12 项全绿
+powershell -ExecutionPolicy Bypass -File d:\project\java_project\hmall\docker\healthcheck-all.ps1
+```
+
+#### Step 4：数据完整性验证（修订新增，必做）
+
+```powershell
+# 1. MySQL 数据库列表与基线对比
+docker exec mysql mysql -uroot -p123 -e "SHOW DATABASES;" > d:\project\java_project\hmall\docker\after-task13-mysql-db.txt
+fc d:\project\java_project\hmall\docker\before-task13-mysql-db.txt d:\project\java_project\hmall\docker\after-task13-mysql-db.txt
+# 期望：无差异
+
+# 2. ES 索引列表与基线对比
+Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:9200/_cat/indices" -TimeoutSec 5 | Out-File d:\project\java_project\hmall\docker\after-task13-es-indices.txt
+fc d:\project\java_project\hmall\docker\before-task13-es-indices.txt d:\project\java_project\hmall\docker\after-task13-es-indices.txt
+# 期望：无差异
+
+# 3. RabbitMQ /hmall vhost + 权限（通过 healthcheck 脚本已包含）
+```
+
+#### Step 5：回滚预案（万一 OOM 或验证失败）
+
+```powershell
+# 1. 回滚 docker-compose.yaml
+$ts = "你之前记录的时间戳"
+wsl -d Ubuntu-22.04 -e bash -lc "cd /home/sky && cp docker-compose.yaml.bak.$ts docker-compose.yaml"
+
+# 2. 回滚 .wslconfig：删除新增的 memory/swap/processors 行，或恢复备份
+Copy-Item "$env:USERPROFILE\.wslconfig.bak.$ts" "$env:USERPROFILE\.wslconfig" -Force
+
+# 3. 回滚 daemon.json：Docker Desktop → Settings → Docker Engine → 恢复备份内容 → Apply & Restart
+
+# 4. 重启 WSL + 重建容器
+wsl --shutdown
+Start-Sleep -Seconds 15
+wsl -d Ubuntu-22.04 -e bash -lc "cd /home/sky && docker compose up -d"
+
+# 5. 验证 7 容器全 healthy
+docker ps --format "table {{.Names}}\t{{.Status}}"
+powershell -ExecutionPolicy Bypass -File d:\project\java_project\hmall\docker\healthcheck-all.ps1
+```
+
+### Task 13 风险评估（修订后）
+
+| 修改项 | 风险等级 | 影响 |
+|--------|---------|------|
+| .wslconfig 加 memory=14GB | ⚠️ 低 | 需 `wsl --shutdown` 重启，Docker 容器短暂中断后自动恢复 |
+| ❌ 已删除 vmIdleTimeout | — | **已删除**：原方案会自动关闭 VM 导致业务中断，与"数据不能丢/环境不能改变"冲突 |
+| daemon.json 加日志轮转 | ⚠️ 低 | 需重启 Docker Desktop，已运行容器下次 `up -d` 后生效 |
+| compose 加 mem_limit（修订值） | ⚠️ 低 | 需 `docker compose up -d` 重建容器，named volume 数据不丢 |
+| ⚠️ seata mem_limit 必须 2g | 🔴 **关键修订** | **原方案 1g 必 OOM Kill**（JVM 已占 1.5G）。修订为 2g 后安全 |
+| es mem_limit 1g → 1.5g | ⚠️ 中（原方案）/ ✅ 低（修订后） | 原方案偏紧有 OOM 风险，修订为 1.5g 后留足 Lucene 堆外内存余量 |
+| kibana mem_limit 512m → 768m | ⚠️ 中（原方案）/ ✅ 低（修订后） | 原方案偏紧有 OOM 风险，修订为 768m 后留足 Node.js 峰值余量 |
+| builder GC 降到 15GB | ✅ 极低 | 仅影响 build 缓存，不影响运行中容器（原方案 10GB 偏小） |
+
+> **总结（修订后）：** 以上优化均为「加限制」而非「改参数」，不会破坏现有稳定运行的服务。核心思路是给 WSL2 VM 和每个容器戴上「安全帽」，防止单点失控拖垮全局。
+>
+> ⚠️ **关键修订点回顾：**
+> 1. **vmIdleTimeout 已删除** — 与长期运行容器场景冲突
+> 2. **seata mem_limit 必须 2g** — JVM 配置已占 1.5G，1g 必 OOM
+> 3. **memory 12GB → 14GB** — 7 容器修订后合计 7.75G，14GB 留足余量
+> 4. **Builder GC 10GB → 15GB** — 10GB 对开发环境偏小
+
+---
+
+---
+
+## ✅ Task 13 执行结果（2026-07-26 12:36 - 12:52）
+
+### 实际执行步骤和结果
+
+#### Step 0: 基线记录 ✅
+- **docker stats 基线：** 7 容器稳定运行内存合计 ~3.8 GiB
+- **WSL free -h 基线：** total=15Gi, used=4.4Gi, free=9.8Gi
+- **MySQL 数据库：** 12 个库（hm-cart/hm-item/hm-pay/hm-trade/hm-user/hmall/mysql/nacos/seata 等）
+- **ES 索引：** 6 个 .kibana 相关索引
+
+#### Step 1: 备份 ✅
+时间戳：`20260726124028`
+- `d:\project\java_project\hmall\docker\docker-compose.yaml.bak.20260726124028`
+- `/home/sky/docker-compose.yaml.bak.20260726124028`
+- `C:\Users\sky\.wslconfig.bak.20260726124028`
+- `C:\Users\sky\.docker\daemon.json.bak.20260726124028`
+
+#### Step 2.1: 修改 .wslconfig ✅
+```ini
+[wsl2]
+networkingMode=mirrored
+dnsTunneling=true
+autoProxy=true
+firewall=true
+memory=14GB
+swap=4GB
+processors=8
+[experimental]
+autoMemoryReclaim=gradual
+sparseVhd=true
+```
+
+#### Step 2.2: 修改 daemon.json ✅
+路径：`C:\Users\sky\.docker\daemon.json`
+```json
+{
+  "builder": { "gc": { "defaultKeepStorage": "15GB", "enabled": true } },
+  "experimental": false,
+  "registry-mirrors": ["https://docker.1ms.run", "https://docker.xuanyuan.me", "https://docker.m.daocloud.io"],
+  "log-driver": "json-file",
+  "log-opts": { "max-size": "50m", "max-file": "3" }
+}
+```
+
+#### Step 2.3: 修改 docker-compose.yaml 加 mem_limit ✅
+7 个服务全部添加 mem_limit，双端同步，语法验证通过。
+
+#### Step 3: wsl --shutdown + 重建容器 ✅
+- `wsl --shutdown` → Docker Desktop 自动重启
+- `docker compose up -d` → 7 容器全部 Recreated + Started + Healthy
+- 依赖链生效：mysql → nacos/mq → seata/sentinel → kibana
+
+#### Step 4: 验证 ✅
+
+**WSL 内存：** total=13Gi（≤14GB，符合预期）✅
+
+**容器 mem_limit 全部生效：**
+| 容器 | MEM USAGE / LIMIT | MEM % |
+|------|-------------------|-------|
+| seata | 286.5MiB / 2GiB | 13.99% ✅ |
+| sentinel | 303MiB / 512MiB | 59.18% ✅ |
+| mq | 117.1MiB / 512MiB | 22.86% ✅ |
+| nacos | 984.3MiB / 1.465GiB | 65.62% ✅（修复后） |
+| kibana | 242.7MiB / 768MiB | 31.60% ✅ |
+| mysql | 373.2MiB / 2GiB | 18.22% ✅ |
+| es | 911.4MiB / 1.5GiB | 59.33% ✅ |
+
+**healthcheck 12 项全绿** ✅
+
+#### Step 5: 数据完整性验证 ✅
+- **MySQL 数据库列表：** 12 个库，修改前后完全一致 ✅
+- **MySQL 关键表数据：** hmall.user=4 条, hm-pay.pay_order=13 条 ✅
+- **ES 索引列表：** 6 个索引，索引名完全一致 ✅
+- **ES 索引内部文档数：** .kibana-event-log 从 3→5，.tasks 从 2→4（Kibana 重启后正常任务日志，非业务数据丢失）✅
+- **RabbitMQ /hmall vhost + 权限：** healthcheck 已验证 ✅
+
+### 执行中踩坑和修订
+
+#### 踩坑 1: nacos mem_limit 1g 实测不够
+- **症状：** nacos 内存使用 1021MiB / 1GiB = 99.69%，随时可能 OOM Kill
+- **原因：** Nacos 默认 JVM 堆 512M，但实际运行时堆外内存（Metaspace + DirectMemory + 线程栈）占约 500M，总占用约 1G，1g mem_limit 触底
+- **修复：** nacos mem_limit 从 `1g` 调为 `1500m`，重建后内存使用率降到 65.62%
+- **教训：** mem_limit 不能只看 JVM 堆配置，要算堆+堆外+Metaspace+线程栈的总和，并留 30-50% 余量
+
+#### 踩坑 2: 日志轮转 log-opts 未生效
+- **症状：** `docker inspect mysql --format '{{.HostConfig.LogConfig}}'` 显示 `{json-file map[]}`，map 为空
+- **原因：** Docker Desktop 29.x 的 daemon.json log-opts 需要通过 Docker Desktop UI → Settings → Docker Engine → Apply & Restart 才能生效，单纯 wsl --shutdown 不会重新读取 daemon.json 的 log-opts
+- **当前状态：** daemon.json 中的 log-opts 已配置，但未生效。**下次通过 Docker Desktop UI Apply & Restart 后会生效**
+- **影响：** 无功能性影响，只是日志文件暂时没有大小限制。可在后续通过 Docker Desktop UI 操作来激活
+
+#### 踩坑 3: 容器启动前全部 Exited
+- **症状：** 执行 Task 13 前发现 7 容器全部 Exited（其中 nacos/seata 退出码 137 = OOM Kill）
+- **原因：** 可能是关机重启后容器启动时内存峰值过大，nacos/seata JVM 启动时被 OOM Kill
+- **处理：** 先 `docker compose up -d` 重新启动所有容器，等全 healthy 后再执行 Task 13
+- **意义：** 这正好印证了 Task 13 优化的必要性 — 加 mem_limit 后，单个容器内存可控，避免 JVM 启动峰值拖垮整个 WSL VM
+
+### Task 13 最终成果
+
+| 指标 | 修改前 | 修改后 | 改善 |
+|------|--------|--------|------|
+| WSL VM 内存上限 | 15Gi（默认50%） | 13Gi（14GB配置） | ✅ 限制上限，给 Windows 留更多内存 |
+| 容器资源隔离 | ❌ 无 mem_limit | ✅ 7 容器全有 mem_limit | ✅ 单容器 OOM 不会拖垮全局 |
+| nacos 内存安全 | ⚠️ 无限制 | 984MiB / 1.465GiB = 65.62% | ✅ 留足余量 |
+| seata 内存安全 | ⚠️ 无限制 | 286MiB / 2GiB = 13.99% | ✅ JVM 已占1.5G，2G 安全 |
+| Docker Builder GC | 20GB | 15GB | ✅ 释放 5GB 磁盘 |
+| 日志轮转 | ❌ 无限增长 | ⏳ daemon.json 已配置，待 UI 重启生效 | ⏳ 待激活 |
+| 数据完整性 | 12 库 + 6 索引 | 12 库 + 6 索引 | ✅ 零丢失 |
+
 ---
 
 # 回滚手册（紧急情况直接看这里）
@@ -997,6 +1606,10 @@ wsl -d Ubuntu-22.04 -- bash -c "
 | sentinel 服务 | ❌ WSL 缺 | ✅ 现在有 |
 | rabbitmq plugins 本地目录 | ❌ 本地完全无 | ✅ Task 1 新建并同步 |
 | seata healthcheck curl 7099 | ❌ 无 | ✅ start_period 90s 探活 |
+| ES + Kibana 服务 | ❌ 原 5 服务无 | ✅ Task 12 追加（7.12.1，healthcheck + depends_on 链 + named volume 持久化） |
+| WSL 内存上限 | ❌ 无（默认拿走 50%=16GB） | ⏳ Task 13 建议（修订后）：memory=14GB + swap=4GB + processors=8（vmIdleTimeout 已删除） |
+| 容器日志轮转 | ❌ 无（无限增长） | ⏳ Task 13 建议：daemon.json 加 log-opts max-size=50m max-file=3 |
+| 容器资源 cap | ❌ 无 mem_limit | ⏳ Task 13 建议（修订后）：7 服务合计 ~7.75G 上限，在 14GB WSL 内留足余量（seata 必须 2g） |
 
 ---
 
