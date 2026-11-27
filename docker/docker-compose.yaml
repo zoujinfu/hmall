@@ -59,14 +59,18 @@ services:
     environment:
       RABBITMQ_DEFAULT_USER: hmall
       RABBITMQ_DEFAULT_PASS: '123'
-      RABBITMQ_DEFAULT_VHOST: /
+      # trade-service 连的是 /hmall，这里直接建出来；
+      # init-vhost.sh 只负责补建老 volume 缺失的情况，不依赖它
+      RABBITMQ_DEFAULT_VHOST: /hmall
     volumes:
       - ./rabbitmq/plugins/rabbitmq_delayed_message_exchange-3.8.17.8f537ac.ez:/opt/rabbitmq/plugins/rabbitmq_delayed_message_exchange.ez:ro
       - ./rabbitmq/start.sh:/usr/local/bin/custom-entrypoint.sh:ro
       - ./rabbitmq/init-vhost.sh:/usr/local/bin/init-vhost.sh:ro
       - mq_data:/var/lib/rabbitmq
       - mq-plugins:/plugins
-    entrypoint: ["/bin/bash", "-c", "chmod +x /usr/local/bin/custom-entrypoint.sh /usr/local/bin/init-vhost.sh && /usr/local/bin/init-vhost.sh & exec /usr/local/bin/custom-entrypoint.sh"]
+    # 注意：脚本是只读 bind mount，容器内 chmod 会失败（Read-only file system），
+    # 所以这里用 bash 显式调用，不依赖文件的可执行位。
+    entrypoint: ["/bin/bash", "-c", "bash /usr/local/bin/init-vhost.sh & exec bash /usr/local/bin/custom-entrypoint.sh"]
     depends_on:
       mysql:
         condition: service_healthy
@@ -203,6 +207,40 @@ services:
     networks:
       - hm-net
 
+  redis:
+    image: redis:7-alpine
+    # 名字不能叫 redis：宿主机上已有 docker_config 那套的旧 redis 容器占用了该名称
+    container_name: hmall-redis
+    restart: unless-stopped
+    stop_grace_period: 30s
+    mem_limit: 512m
+    # 只绑本机：本机为 PPPoE 直连公网（无 NAT 路由器），绑 0.0.0.0 等于直接暴露。
+    # 宿主机上的 Java 服务用 localhost:6379 访问，容器之间用 redis:6379 访问。
+    ports:
+      - '127.0.0.1:6379:6379'
+    environment:
+      TZ: Asia/Shanghai
+    # 密码走 redis-server 命令行参数，避免额外维护 redis.conf
+    # --appendonly yes 开启 AOF 持久化；allkeys-lru + 512mb 上限与 mem_limit 对齐
+    command: >
+      redis-server
+      --requirepass 123
+      --appendonly yes
+      --maxmemory 384mb
+      --maxmemory-policy allkeys-lru
+      --tcp-backlog 1024
+      --timeout 0
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "123", "--no-auth-warning", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - hm-net
+
 networks:
   hm-net:
     driver: bridge
@@ -211,9 +249,11 @@ networks:
         - subnet: 172.28.0.0/16
 
 volumes:
+  # 原来是 external: true，但宿主机上并没有这个卷（历史遗留）。
+  # 改成 compose 自管理，首次 up 会自动创建。
   mysql_data:
-    external: true
   mq_data:
   mq-plugins:
   es-data:
   es-plugins:
+  redis_data:
