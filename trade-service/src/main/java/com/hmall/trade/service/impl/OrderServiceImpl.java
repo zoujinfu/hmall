@@ -7,6 +7,7 @@ import com.hmall.api.dto.ItemDTO;
 import com.hmall.api.dto.OrderDetailDTO;
 import com.hmall.common.exception.BadRequestException;
 import com.hmall.common.utils.UserContext;
+import com.hmall.trade.constants.MQConstants;
 import com.hmall.trade.domain.dto.OrderFormDTO;
 import com.hmall.trade.domain.po.Order;
 import com.hmall.trade.domain.po.OrderDetail;
@@ -15,6 +16,7 @@ import com.hmall.trade.service.IOrderDetailService;
 import com.hmall.trade.service.IOrderService;
 import io.seata.spring.annotation.GlobalTransactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -38,6 +40,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     private final ItemClient itemClient;
     private final IOrderDetailService detailService;
     private final CartClient cartClient;
+    private final RabbitTemplate rabbitTemplate;
 
     @Override
     @GlobalTransactional
@@ -47,8 +50,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         // 1.1.查询商品
         List<OrderDetailDTO> detailDTOS = orderFormDTO.getDetails();
         // 1.2.获取商品id和数量的Map
-        Map<Long, Integer> itemNumMap = detailDTOS.stream()
-                .collect(Collectors.toMap(OrderDetailDTO::getItemId, OrderDetailDTO::getNum));
+        Map<Long, Integer> itemNumMap = detailDTOS.stream().collect(Collectors.toMap(OrderDetailDTO::getItemId, OrderDetailDTO::getNum));
         Set<Long> itemIds = itemNumMap.keySet();
         // 1.3.查询商品
         List<ItemDTO> items = itemClient.queryItemByIds(itemIds);
@@ -81,11 +83,26 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
 
         // 4.清理购物车商品
         cartClient.deleteCartItemByIds(itemIds);
+
+
+        // 5.发送延迟消息
+        rabbitTemplate.convertAndSend(MQConstants.DELAY_EXCHANGE_NAME, MQConstants.DELAY_ORDER_KEY, order.getId(), message -> {
+            message.getMessageProperties().setDelay(10000);
+            return message;
+        });
+
         return order.getId();
     }
 
     @Override
     public void markOrderPaySuccess(Long orderId) {
+
+        Order old = getById(orderId);
+
+        if (old == null || old.getStatus() != 1) {
+            return;
+        }
+
         Order order = new Order();
         order.setId(orderId);
         order.setStatus(2);
@@ -129,19 +146,16 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         updateById(updateOrder);
 
         //4.查询订单详情,获取商品信息
-        List<OrderDetail> details = detailService.lambdaQuery()
-                .eq(OrderDetail::getOrderId, orderId)
-                .list();
+        List<OrderDetail> details = detailService.lambdaQuery().eq(OrderDetail::getOrderId, orderId).list();
 
         //5.修复库存
         if (details != null && !details.isEmpty()) {
-            List<OrderDetailDTO> stockDTOs = details.stream()
-                    .map(detail -> {
-                        OrderDetailDTO dto = new OrderDetailDTO();
-                        dto.setItemId(detail.getItemId());
-                        dto.setNum(detail.getNum());
-                        return dto;
-                    }).collect(Collectors.toList());
+            List<OrderDetailDTO> stockDTOs = details.stream().map(detail -> {
+                OrderDetailDTO dto = new OrderDetailDTO();
+                dto.setItemId(detail.getItemId());
+                dto.setNum(detail.getNum());
+                return dto;
+            }).collect(Collectors.toList());
 
             itemClient.restoreStock(stockDTOs);
         }

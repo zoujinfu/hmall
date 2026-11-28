@@ -24,7 +24,7 @@ public class OrderDelayMessageListener {
 
     @RabbitListener(bindings = @QueueBinding(
             value = @Queue(name = MQConstants.DELAY_ORDER_QUEUE_NAME),
-            exchange = @Exchange(name = MQConstants.DELAY_EXCHANGE_NAME, delayed = "true", type = ExchangeTypes.DIRECT),
+             exchange = @Exchange(name = MQConstants.DELAY_EXCHANGE_NAME, delayed = "true", type = ExchangeTypes.DIRECT),
             key = MQConstants.DELAY_ORDER_KEY
     ))
     public void listenOrderDelayMessage(Long orderId) {

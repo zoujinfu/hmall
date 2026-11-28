@@ -176,6 +176,10 @@ services:
     volumes:
       - es-data:/usr/share/elasticsearch/data
       - es-plugins:/usr/share/elasticsearch/plugins
+      # IK 分词器词典必须持久化：插件 jar 在 es-plugins 卷里，但词典装到
+      # config/analysis-ik/ 属于容器可写层，容器一旦 rm 重建就永久丢失，
+      # 之后 ik_max_word 会抛 FileNotFoundException（main.dic 找不到）。
+      - ./es-ik-config:/usr/share/elasticsearch/config/analysis-ik:ro
     privileged: true
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9200/_cluster/health || exit 1"]
