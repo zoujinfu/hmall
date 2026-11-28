@@ -1,0 +1,11 @@
+seata:
+  enabled: true
+  tx-service-group: hmall
+  service:
+    vgroup-mapping:
+      hmall: default
+    grouplist:
+      default: 127.0.0.1:8099
+  registry:
+    type: file
+  data-source-proxy-mode: AT

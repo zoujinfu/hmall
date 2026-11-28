@@ -1,0 +1,13 @@
+spring:
+  redis:
+    host: ${hm.redis.host:127.0.0.1}
+    port: ${hm.redis.port:6379}
+    password: ${hm.redis.pw:123}
+    database: 0
+    timeout: 3000ms
+    lettuce:
+      pool:
+        max-active: 8
+        max-idle: 8
+        min-idle: 0
+        max-wait: -1ms

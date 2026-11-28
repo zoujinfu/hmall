@@ -1,0 +1,7 @@
+knife4j:
+  enable: true
+  openapi:
+    title: ${spring.application.name}
+    description: "hmall 微服务接口文档"
+    email: hmall@example.com
+    concat: hmall
