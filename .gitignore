@@ -16,6 +16,7 @@ out/
 .project
 .settings/
 bin/
+.factorypath
 
 # ---- IDE: VS Code ----
 .vscode/
@@ -47,3 +48,9 @@ hs_err_pid*
 
 # ---- Sentinel dashboard binary ----
 sentinel-dashboard-*.jar
+
+# ---- 本地备份文件（cp -p 留的 *.bak-YYYYmmdd-HHMMSS）----
+*.bak-*
+
+# ---- IK 分词器词典（8MB 上游产物，用 docker/es-ik/install.sh 重新生成）----
+docker/es-ik-config/
