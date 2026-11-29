@@ -17,6 +17,7 @@
         <module>pay-service</module>
         <module>trade-service</module>
         <module>hm-gateway</module>
+        <module>search-service</module>
     </modules>
 
     <parent>

@@ -1,0 +1,40 @@
+server:
+  port: 8087   # 8080 网关 / 8081 item / 8082 cart / 8084 user / 8085 trade / 8086 pay
+
+spring:
+  cloud:
+    nacos:
+      discovery:
+        server-addr: 127.0.0.1:8848
+  elasticsearch:
+    rest:
+      # 单节点就这样写；多节点用逗号分隔：
+      # uris: http://es1:9200,http://es2:9200,http://es3:9200
+      uris: http://127.0.0.1:9200
+
+hm:
+  swagger:
+    title: 搜索服务接口文档
+    package: com.hmall.search.controller
+
+logging:
+  level:
+    com.hmall: debug
+  pattern:
+    dateformat: HH:mm:ss:SSS
+  file:
+    path: "logs/${spring.application.name}"
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+  group-configs:
+    - group: 'default'
+      paths-to-match: '/**'
+      packages-to-scan: com.hmall.search.controller
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn

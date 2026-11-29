@@ -34,6 +34,12 @@ public class ItemClientFallback implements FallbackFactory<ItemClient> {
                 // 库存恢复业务需要触发事务回滚，查询失败，抛出异常
                 throw new BizIllegalException(cause);
             }
+
+            @Override
+            public ItemDTO queryItemById(Long id) {
+                // 查询商品允许失败，查询失败，返回空对象
+                return new ItemDTO();
+            }
         };
     }
 }

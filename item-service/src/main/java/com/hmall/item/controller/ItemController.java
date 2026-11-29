@@ -1,8 +1,10 @@
 package com.hmall.item.controller;
 
+import cn.hutool.core.bean.BeanUtil;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.hmall.common.domain.PageDTO;
 import com.hmall.common.domain.PageQuery;
+import com.hmall.common.itemsync.ItemChange;
 import com.hmall.common.utils.BeanUtils;
 import com.hmall.item.domain.dto.ItemDTO;
 import com.hmall.item.domain.dto.OrderDetailDTO;
@@ -44,12 +46,16 @@ public class ItemController {
 
     @ApiOperation("新增商品")
     @PostMapping
+    @ItemChange(value = ItemChange.Kind.SAVE,id = "#item.id")
     public void saveItem(@RequestBody ItemDTO item) {
-        itemService.save(BeanUtils.copyBean(item, Item.class));
+        Item entity = BeanUtils.copyBean(item, Item.class);
+        itemService.save(entity);
+        item.setId(entity.getId());
     }
 
     @ApiOperation("更新商品状态")
     @PutMapping("/status/{id}/{status}")
+    @ItemChange(value = ItemChange.Kind.SAVE,id = "#id")
     public void updateItemStatus(@PathVariable("id") Long id, @PathVariable("status") Integer status){
         Item item = new Item();
         item.setId(id);
@@ -59,6 +65,7 @@ public class ItemController {
 
     @ApiOperation("更新商品")
     @PutMapping
+    @ItemChange(value = ItemChange.Kind.SAVE,id = "#item.id")
     public void updateItem(@RequestBody ItemDTO item) {
         item.setStatus(null);
         itemService.updateById(BeanUtils.copyBean(item, Item.class));
@@ -66,6 +73,7 @@ public class ItemController {
 
     @ApiOperation("根据id删除商品")
     @DeleteMapping("{id}")
+    @ItemChange(value = ItemChange.Kind.DELETE,id = "#id")
     public void deleteItemById(@PathVariable("id") Long id) {
         itemService.removeById(id);
     }

@@ -1,4 +1,4 @@
-package com.hmall.item.domain.query;
+package com.hmall.search.domain.query;
 
 import com.hmall.common.domain.PageQuery;
 import io.swagger.annotations.ApiModel;
@@ -8,8 +8,8 @@ import lombok.EqualsAndHashCode;
 
 @EqualsAndHashCode(callSuper = true)
 @Data
-@ApiModel(description = "商品分页查询条件")
-public class ItemPageQuery extends PageQuery {
+@ApiModel(description = "商品搜索条件")
+public class SearchPageQuery extends PageQuery {
     @ApiModelProperty("搜索关键字")
     private String key;
     @ApiModelProperty("商品分类")

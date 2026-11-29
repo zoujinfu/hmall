@@ -1,0 +1,14 @@
+spring:
+  application:
+    name: search-service   # 服务名必须和网关 lb://search-service 一致
+  profiles:
+    active: local
+  cloud:
+    nacos:
+      server-addr: 127.0.0.1:8848
+      config:
+        file-extension: yaml
+        shared-configs:      # 注意：这里【没有】shared-jdbc
+          - dataId: shared-log.yaml
+          - dataId: shared-swagger.yaml
+          - dataId: shared-mq.yaml   # 增量同步要用
