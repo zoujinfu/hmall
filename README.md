@@ -4,6 +4,12 @@
 > **跟课程走的时间线：2026-07-08 → 07-27，共 20 天、14 次提交。**
 > 本文档是复习用速览，环境搭建见 [docker/ENVIRONMENT.md](docker/ENVIRONMENT.md)。
 
+**开发文档（docs/）**
+
+| 文档 | 内容 |
+|---|---|
+| [docs/search-service.md](docs/search-service.md) | 搜索服务拆分 + MySQL→ES 数据同步（AOP + MQ） |
+
 ---
 
 ## 一句话定位
