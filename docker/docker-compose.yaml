@@ -2,7 +2,7 @@ services:
   mysql:
     image: mysql:8.0
     container_name: mysql
-    restart: unless-stopped
+    restart: "no"
     stop_grace_period: 60s
     mem_limit: 2g
     ports:
@@ -26,7 +26,7 @@ services:
   nacos:
     image: nacos/nacos-server:v2.1.0-slim
     container_name: nacos
-    restart: unless-stopped
+    restart: "no"
     mem_limit: 1500m
     ports:
       - '8848:8848'
@@ -50,7 +50,7 @@ services:
     image: rabbitmq:3.8-management
     container_name: mq
     hostname: mq
-    restart: unless-stopped
+    restart: "no"
     stop_grace_period: 30s
     mem_limit: 512m
     ports:
@@ -86,7 +86,7 @@ services:
   seata:
     image: seataio/seata-server:1.5.2
     container_name: seata
-    restart: unless-stopped
+    restart: "no"
     mem_limit: 2g
     ports:
       - '8099:8099'
@@ -142,7 +142,7 @@ services:
   sentinel:
     image: bladex/sentinel-dashboard:1.8.6
     container_name: sentinel
-    restart: unless-stopped
+    restart: "no"
     mem_limit: 512m
     ports:
       - '8090:8858'
@@ -164,7 +164,7 @@ services:
   es:
     image: elasticsearch:7.12.1
     container_name: es
-    restart: unless-stopped
+    restart: "no"
     stop_grace_period: 60s
     mem_limit: 1.5g
     ports:
@@ -196,7 +196,7 @@ services:
   kibana:
     image: kibana:7.12.1
     container_name: kibana
-    restart: unless-stopped
+    restart: "no"
     mem_limit: 768m
     ports:
       - '5601:5601'
@@ -218,7 +218,7 @@ services:
     image: redis:7-alpine
     # 名字不能叫 redis：宿主机上已有 docker_config 那套的旧 redis 容器占用了该名称
     container_name: hmall-redis
-    restart: unless-stopped
+    restart: "no"
     stop_grace_period: 30s
     mem_limit: 512m
     # 只绑本机：本机为 PPPoE 直连公网（无 NAT 路由器），绑 0.0.0.0 等于直接暴露。

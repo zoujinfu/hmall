@@ -27,7 +27,7 @@
 
 ## 二、启动顺序（必须按这个顺序）
 
-### 1. 启动 Docker 容器（8 个）
+### 1. 启动 Docker 容器（8 个，需手动启动）
 
 ```bash
 cd ~/Projects/hmall/docker
@@ -38,6 +38,15 @@ docker compose ps
 ```
 
 **期望**：mysql / nacos / mq / seata / sentinel / es / kibana / hmall-redis 全部 `Up (healthy)`
+
+> **容器不会开机自启**：8 个服务都是 `restart: "no"`，开机后 `docker ps`
+> 为空是正常的，需要按上面命令手动拉起。这样做的原因是本机同时跑着好几套
+> 项目环境（hmall / mnd-health-hub / docker_config），全部自动拉起会抢端口、
+> 吃内存，按需启动更可控。
+>
+> 注意 `docker.service` 本身仍是 `enabled`（随系统启动），但 daemon 起来
+> 不等于容器会起来——只要没有容器标了 `restart: always/unless-stopped`，
+> 开机后容器列表就是空的。
 
 > **Redis 说明**：容器名是 `hmall-redis`（不是 `redis`），因为宿主机上
 > 别的项目（如 `~/docker_config` 那套环境）可能已有一个叫 `redis` 的旧容器占用该名称。
