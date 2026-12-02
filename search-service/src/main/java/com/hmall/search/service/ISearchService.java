@@ -12,5 +12,13 @@ public interface ISearchService {
 
     void deleteItem(Long id);
 
+    /**
+     * 严格删除：索引里本来就没有（404）算成功，其他异常必须抛出去让消息重试 / 进死信。
+     * <p>
+     * 和 {@link #deleteItem(Long)} 的区别：那个是给普通流程用的、会吞异常；
+     * 这个专门给 MQ 消费用，吞了异常消息就被 ack 掉了，索引和数据库会永久不一致。
+     */
+    void deleteStrict(Long id);
+
     void syncItem(Long itemId);
 }

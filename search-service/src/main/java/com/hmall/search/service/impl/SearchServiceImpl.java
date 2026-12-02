@@ -203,7 +203,8 @@ public class SearchServiceImpl implements ISearchService {
      * 和 {@link #deleteItem(Long)} 的区别：那个是给普通流程用的、会吞异常；
      * 这个专门给 MQ 消费用，吞了异常消息就被确认掉了，数据会永久不一致。
      */
-    private void deleteStrict(Long itemId) {
+    @Override
+    public void deleteStrict(Long itemId) {
         try {
             client.delete(new DeleteRequest(INDEX, String.valueOf(itemId)), RequestOptions.DEFAULT);
             log.info("ES 文档已删除: {}", itemId);

@@ -1,6 +1,7 @@
 package com.hmall.common.config;
 
 import com.hmall.common.utils.UserContext;
+import org.aopalliance.aop.Advice;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
@@ -56,9 +57,10 @@ public class MqConfig {
                 SimpleRabbitListenerContainerFactoryConfigurer configurer,
                 ConnectionFactory connectionFactory) {
             SimpleRabbitListenerContainerFactory factory = new SimpleRabbitListenerContainerFactory();
-            // 复用 Boot 的默认配置（并发数、确认模式、消息转换器等）
+            // 复用 Boot 的默认配置（并发数、确认模式、消息转换器、以及重试 advice）
             configurer.configure(factory, connectionFactory);
-            factory.setAdviceChain((MethodInterceptor) invocation -> {
+
+            MethodInterceptor clearUser = invocation -> {
                 try {
                     // 执行真正的监听逻辑，期间 fromMessage 已把 userId 放入 UserContext
                     return invocation.proceed();
@@ -66,7 +68,23 @@ public class MqConfig {
                     // 无论成功或抛异常，都必须清理，避免线程复用导致用户信息串号
                     UserContext.removeUser();
                 }
-            });
+            };
+
+            // 关键：setAdviceChain 是整体替换而不是追加。
+            // configurer.configure() 在 spring.rabbitmq.listener.simple.retry.enabled=true 时
+            // 已经把重试 advice 装进 adviceChain（那是该方法的最后一步），
+            // 这里若直接 setAdviceChain(单个拦截器)，重试和 MessageRecoverer 都会被抹掉。
+            // 所以必须先 getAdviceChain() 取到已有数组，再把清理逻辑套在最外层。
+            // 注意 getAdviceChain() 在从未设置过时返回 null（不是空数组），必须判空。
+            Advice[] existing = factory.getAdviceChain();
+            if (existing == null || existing.length == 0) {
+                factory.setAdviceChain(clearUser);
+                return factory;
+            }
+            Advice[] chain = new Advice[existing.length + 1];
+            chain[0] = clearUser;
+            System.arraycopy(existing, 0, chain, 1, existing.length);
+            factory.setAdviceChain(chain);
             return factory;
         }
     }
